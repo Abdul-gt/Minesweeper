@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Minesweeper</title>
+    
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    
+    <script>
+        // Registers the background offline engine
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js')
+                .then(() => console.log("Service Worker Registered"))
+                .catch(err => console.log("Service Worker Failed", err));
+        }
+    </script>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: #1e293b;
+            --accent-color: #38bdf8;
+            --accent-hover: #0ea5e9;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --cell-unrevealed: #334155;
+            --cell-revealed: #1e293b;
+            --cell-border: #475569;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 2rem;
+        }
+
+        header {
+            margin-bottom: 2rem;
+            text-align: center;
+        }
+
+        header h1 {
+            font-size: 2.5rem;
+            color: var(--accent-color);
+            font-weight: 700;
+            letter-spacing: 1px;
+            margin-bottom: 0.5rem;
+        }
+
+        header p {
+            color: var(--text-muted);
+            font-size: 1rem;
+        }
+
+        .container {
+            display: flex;
+            gap: 2rem;
+            max-width: 1100px;
+            width: 100%;
+            justify-content: center;
+            align-items: flex-start;
+            flex-wrap: wrap;
+        }
+
+        .panel {
+            background-color: var(--panel-bg);
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.3);
+        }
+
+        .controls-panel {
+            flex: 1;
+            min-width: 300px;
+            display: flex;
+            flex-direction: column;
+            gap: 1.25rem;
+        }
+
+        .game-panel {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 1rem;
+        }
+
+        .stat-box {
+            background-color: rgba(15, 23, 42, 0.5);
+            padding: 0.75rem;
+            border-radius: 8px;
+            border: 1px solid var(--cell-border);
+            text-align: center;
+        }
+
+        .stat-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            letter-spacing: 0.5px;
+            margin-bottom: 0.25rem;
+        }
+
+        .stat-value {
+            font-size: 1.25rem;
+            font-weight: 600;
+        }
+
+        .record-box {
+            grid-column: span 2;
+            background-color: rgba(56, 189, 248, 0.08);
+            border: 1px solid rgba(56, 189, 248, 0.3);
+            display: flex;
+            justify-content: space-around;
+            padding: 0.75rem;
+            border-radius: 8px;
+        }
+
+        .record-item {
+            text-align: center;
+        }
+
+        .record-count {
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: var(--accent-color);
+        }
+
+        .btn {
+            background-color: var(--accent-color);
+            color: #000;
+            border: none;
+            padding: 0.75rem 1.25rem;
+            font-size: 1rem;
+            font-weight: 600;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .btn:hover {
+            background-color: var(--accent-hover);
+            transform: translateY(-1px);
+        }
+
+        .btn:disabled {
+            background-color: var(--cell-unrevealed);
+            color: var(--text-muted);
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .btn-secondary {
+            background-color: transparent;
+            color: var(--text-main);
+            border: 1px solid var(--cell-border);
+        }
+
+        .btn-secondary:hover {
+            background-color: rgba(255, 255, 255, 0.05);
+        }
+
+        #board {
+            display: grid;
+            grid-template-columns: repeat(8, 45px);
+            grid-template-rows: repeat(8, 45px);
+            gap: 4px;
+            background-color: rgba(15, 23, 42, 0.4);
+            padding: 8px;
+            border-radius: 8px;
+            border: 1px solid var(--cell-border);
+        }
+
+        .cell {
+            background-color: var(--cell-unrevealed);
+            border-radius: 4px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            font-size: 1.1rem;
+            cursor: pointer;
+            user-select: none;
+            transition: all 0.15s ease;
+            border: 1px solid rgba(255, 255, 255, 0.03);
+            height: 45px;
+            width: 45px;
+        }
+
+        .cell:hover:not(.revealed) {
+            background-color: #475569;
+        }
+
+        .cell.revealed {
+            background-color: var(--cell-revealed);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            cursor: default;
+        }
+
+        .cell.mine-clicked {
+            background-color: #ef4444;
+            color: white;
+        }
+
+        .cell.flagged {
+            color: #fb923c;
+        }
+
+        /* Color classes for numbers */
+        .n-1 { color: #38bdf8; }
+        .n-2 { color: #4ade80; }
+        .n-3 { color: #f87171; }
+        .n-4 { color: #c084fc; }
+        .n-5 { color: #fb923c; }
+        .n-6 { color: #2dd4bf; }
+        .n-7 { color: #e2e8f0; }
+        .n-8 { color: #cbd5e1; }
+
+        .status-message {
+            margin-top: 1rem;
+            font-size: 1.1rem;
+            font-weight: 600;
+            text-align: center;
+            min-height: 1.5rem;
+        }
+
+        .status-win { color: #4ade80; }
+        .status-loss { color: #ef4444; }
+
+        .kb-log {
+            background-color: rgba(15, 23, 42, 0.6);
+            border: 1px solid var(--cell-border);
+            border-radius: 8px;
+            padding: 0.75rem;
+            height: 150px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 0.85rem;
+            color: #38bdf8;
+        }
+
+        .kb-title {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-muted);
+            margin-bottom: 0.5rem;
+        }
+        
+        .instructions {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            text-align: center;
+            margin-top: 0.5rem;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Minesweeper</h1>
+        <p>Test your brain against the hidden minefield. Right-click to place flags!</p>
+    </header>
+
+    <div class="container">
+        <div class="panel game-panel">
+            <div id="board"></div>
+            <div class="instructions">Right-Click / Long-Press to flag a mine</div>
+            <div class="status-message" id="statusMsg"></div>
+        </div>
+
+        <div class="panel controls-panel">
+            <div class="record-box">
+                <div class="record-item">
+                    <div class="stat-label">Wins</div>
+                    <div class="record-count" id="recWins">0</div>
+                </div>
+                <div class="record-item">
+                    <div class="stat-label">Losses</div>
+                    <div class="record-count" id="recLosses">0</div>
+                </div>
+            </div>
+
+            <div class="stats-grid">
+                <div class="stat-box">
+                    <div class="stat-label">AI Deducible Safes</div>
+                    <div class="stat-value" id="statSafes">0</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-label">AI Deducible Mines</div>
+                    <div class="stat-value" id="statMines">0</div>
+                </div>
+            </div>
+
+            <button class="btn" id="btnAISafe">Trigger AI Safe Move</button>
+            <button class="btn btn-secondary" id="btnAIRandom">Trigger AI Random Move</button>
+            <button class="btn btn-secondary" id="btnReset">Reset Game</button>
+
+            <div>
+                <div class="kb-title">AI Knowledge Base (Hidden Inferences)</div>
+                <div class="kb-log" id="kbLog"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- MINESWEEPER LOGIC ---
+        class Minesweeper {
+            constructor(height = 8, width = 8, mines = 8) {
+                this.height = height;
+                this.width = width;
+                this.mines = new Set();
+                this.board = Array.from({ length: height }, () => Array(width).fill(false));
+                this.minesFound = new Set();
+
+                while (this.mines.size < mines) {
+                    const i = Math.floor(Math.random() * height);
+                    const j = Math.floor(Math.random() * width);
+                    const key = `${i},${j}`;
+                    if (!this.mines.has(key)) {
+                        this.mines.add(key);
+                        this.board[i][j] = true;
+                    }
+                }
+            }
+
+            isMine(i, j) {
+                return this.board[i][j];
+            }
+
+            nearbyMines(row, col) {
+                let count = 0;
+                for (let i = row - 1; i <= row + 1; i++) {
+                    for (let j = col - 1; j <= col + 1; j++) {
+                        if (i === row && j === col) continue;
+                        if (0 <= i && i < this.height && 0 <= j && j < this.width) {
+                            if (this.board[i][j]) count++;
+                        }
+                    }
+                }
+                return count;
+            }
+
+            won(movesMadeSize) {
+                return movesMadeSize + this.mines.size === (this.height * this.width);
+            }
+        }
+
+        // --- AI LOGICAL STATEMENT REPRESENTATION ---
+        class Sentence {
+            constructor(cells, count) {
+                this.cells = new Set(cells); // Set of strings "i,j"
+                this.count = count;
+            }
+
+            equals(other) {
+                if (this.cells.size !== other.cells.size || this.count !== other.count) return false;
+                for (let cell of this.cells) {
+                    if (!other.cells.has(cell)) return false;
+                }
+                return true;
+            }
+
+            toString() {
+                const cellsArr = Array.from(this.cells).map(c => `(${c})`);
+                return `{${cellsArr.join(', ')}} = ${this.count}`;
+            }
+
+            knownMines() {
+                if (this.cells.size === this.count) {
+                    return new Set(this.cells);
+                }
+                return new Set();
+            }
+
+            knownSafes() {
+                if (this.count === 0) {
+                    return new Set(this.cells);
+                }
+                return new Set();
+            }
+
+            markMine(cell) {
+                if (this.cells.has(cell)) {
+                    this.cells.delete(cell);
+                    this.count--;
+                }
+            }
+
+            markSafe(cell) {
+                if (this.cells.has(cell)) {
+                    this.cells.delete(cell);
+                }
+            }
+        }
+
+        // --- MINESWEEPER AI ENGINE ---
+        class MinesweeperAI {
+            constructor(height = 8, width = 8) {
+                this.height = height;
+                this.width = width;
+                this.movesMade = new Set();
+                this.mines = new Set();
+                this.safes = new Set();
+                this.knowledge = [];
+            }
+
+            markMine(cell) {
+                this.mines.add(cell);
+                this.knowledge.forEach(sentence => sentence.markMine(cell));
+            }
+
+            markSafe(cell) {
+                this.safes.add(cell);
+                this.knowledge.forEach(sentence => sentence.markSafe(cell));
+            }
+
+            addKnowledge(cell, count) {
+                this.movesMade.add(cell);
+                this.markSafe(cell);
+
+                const loopCells = new Set();
+                const [row, col] = cell.split(',').map(Number);
+
+                for (let i = row - 1; i <= row + 1; i++) {
+                    for (let j = col - 1; j <= col + 1; j++) {
+                        if (i === row && j === col) continue;
+                        if (0 <= i && i < this.height && 0 <= j && j < this.width) {
+                            const neighbor = `${i},${j}`;
+                            if (this.mines.has(neighbor)) {
+                                count--;
+                            } else if (!this.safes.has(neighbor)) {
+                                loopCells.add(neighbor);
+                            }
+                        }
+                    }
+                }
+
+                const newSentence = new Sentence(loopCells, count);
+                this.knowledge.push(newSentence);
+
+                let changed = true;
+                while (changed) {
+                    changed = false;
+
+                    for (let sentence of [...this.knowledge]) {
+                        for (let c of sentence.knownSafes()) {
+                            if (!this.safes.has(c)) {
+                                this.markSafe(c);
+                                changed = true;
+                            }
+                        }
+                        for (let c of sentence.knownMines()) {
+                            if (!this.mines.has(c)) {
+                                this.markMine(c);
+                                changed = true;
+                            }
+                        }
+                    }
+
+                    this.knowledge = this.knowledge.filter(s => s.cells.size > 0);
+
+                    const newInferences = [];
+                    for (let s1 of this.knowledge) {
+                        for (let s2 of this.knowledge) {
+                            if (s1.equals(s2)) continue;
+
+                            if (this.isSubset(s1.cells, s2.cells)) {
+                                const inferredCells = new Set([...s2.cells].filter(x => !s1.cells.has(x)));
+                                const inferredCount = s2.count - s1.count;
+
+                                if (inferredCells.size > 0 && inferredCount >= 0 && inferredCount <= inferredCells.size) {
+                                    const inferredSentence = new Sentence(inferredCells, inferredCount);
+                                    
+                                    const existsInKnowledge = this.knowledge.some(s => s.equals(inferredSentence));
+                                    const existsInNew = newInferences.some(s => s.equals(inferredSentence));
+                                    
+                                    if (!existsInKnowledge && !existsInNew) {
+                                        newInferences.push(inferredSentence);
+                                        changed = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    this.knowledge.push(...newInferences);
+                }
+            }
+
+            isSubset(setA, setB) {
+                if (setA.size >= setB.size) return false;
+                for (let elem of setA) {
+                    if (!setB.has(elem)) return false;
+                }
+                return true;
+            }
+
+            makeSafeMove() {
+                for (let cell of this.safes) {
+                    if (!this.movesMade.has(cell)) {
+                        return cell;
+                    }
+                }
+                return null;
+            }
+
+            makeRandomMove() {
+                const choices = [];
+                for (let i = 0; i < this.height; i++) {
+                    for (let j = 0; j < this.width; j++) {
+                        const cell = `${i},${j}`;
+                        if (!this.movesMade.has(cell) && !this.mines.has(cell)) {
+                            choices.push(cell);
+                        }
+                    }
+                }
+                if (choices.length === 0) return null;
+                return choices[Math.floor(Math.random() * choices.length)];
+            }
+        }
+
+        // --- WEB INTERFACE CONTROLLER ---
+        let game, ai, gameOver;
+        let humanFlags = new Set();
+        let winRecord = 0;
+        let lossRecord = 0;
+
+        const boardEl = document.getElementById('board');
+        const statusMsgEl = document.getElementById('statusMsg');
+        const statSafesEl = document.getElementById('statSafes');
+        const statMinesEl = document.getElementById('statMines');
+        const kbLogEl = document.getElementById('kbLog');
+        const btnAISafe = document.getElementById('btnAISafe');
+        const btnAIRandom = document.getElementById('btnAIRandom');
+        const btnReset = document.getElementById('btnReset');
+        const recWinsEl = document.getElementById('recWins');
+        const recLossesEl = document.getElementById('recLosses');
+
+        function initGame() {
+            game = new Minesweeper(8, 8, 8);
+            ai = new MinesweeperAI(8, 8);
+            humanFlags.clear();
+            gameOver = false;
+            
+            statusMsgEl.textContent = "";
+            statusMsgEl.className = "status-message";
+            
+            btnAISafe.disabled = false;
+            btnAIRandom.disabled = false;
+
+            createUIBoard();
+            updateStatsUI();
+        }
+
+        function createUIBoard() {
+            boardEl.innerHTML = "";
+            for (let i = 0; i < 8; i++) {
+                for (let j = 0; j < 8; j++) {
+                    const cellEl = document.createElement('div');
+                    cellEl.classList.add('cell');
+                    cellEl.id = `cell-${i}-${j}`;
+                    
+                    cellEl.addEventListener('click', () => handleHumanMove(i, i, j));
+                    cellEl.addEventListener('contextmenu', (e) => {
+                        e.preventDefault();
+                        toggleFlag(i, j);
+                    });
+
+                    boardEl.appendChild(cellEl);
+                }
+            }
+        }
+
+        function handleHumanMove(origin, i, j) {
+            if (gameOver) return;
+            const cellKey = `${i},${j}`;
+            if (ai.movesMade.has(cellKey) || humanFlags.has(cellKey)) return;
+
+            processMove(cellKey);
+        }
+
+        function toggleFlag(i, j) {
+            if (gameOver) return;
+            const cellKey = `${i},${j}`;
+            if (ai.movesMade.has(cellKey)) return;
+
+            const cellEl = document.getElementById(`cell-${i}-${j}`);
+            if (humanFlags.has(cellKey)) {
+                humanFlags.delete(cellKey);
+                cellEl.classList.remove('flagged');
+                cellEl.textContent = "";
+            } else {
+                humanFlags.add(cellKey);
+                cellEl.classList.add('flagged');
+                cellEl.textContent = "🚩";
+            }
+        }
+
+        function processMove(cellKey) {
+            const [i, j] = cellKey.split(',').map(Number);
+            const cellEl = document.getElementById(`cell-${i}-${j}`);
+
+            if(humanFlags.has(cellKey)) {
+                humanFlags.delete(cellKey);
+                cellEl.classList.remove('flagged');
+            }
+
+            if (game.isMine(i, j)) {
+                cellEl.classList.add('revealed', 'mine-clicked');
+                cellEl.textContent = "💥";
+                endGame(false);
+                return;
+            }
+
+            const count = game.nearbyMines(i, j);
+            cellEl.classList.add('revealed');
+            if (count > 0) {
+                cellEl.textContent = count;
+                cellEl.classList.add(`n-${count}`);
+            } else {
+                cellEl.textContent = "";
+            }
+
+            ai.addKnowledge(cellKey, count);
+            updateStatsUI();
+
+            if (game.won(ai.movesMade.size)) {
+                endGame(true);
+            }
+        }
+
+        function updateStatsUI() {
+            let activeSafes = 0;
+            ai.safes.forEach(c => { if(!ai.movesMade.has(c)) activeSafes++; });
+            
+            statSafesEl.textContent = activeSafes;
+            statMinesEl.textContent = ai.mines.size;
+
+            recWinsEl.textContent = winRecord;
+            recLossesEl.textContent = lossRecord;
+
+            kbLogEl.innerHTML = ai.knowledge.length === 0 
+                ? `<span style="color: var(--text-muted)">No rules compiled yet</span>`
+                : ai.knowledge.map(sentence => `<div>${sentence.toString()}</div>`).join('');
+            kbLogEl.scrollTop = kbLogEl.scrollHeight;
+        }
+
+        function endGame(won) {
+            gameOver = true;
+            btnAISafe.disabled = true;
+            btnAIRandom.disabled = true;
+
+            if (won) {
+                winRecord++;
+                statusMsgEl.textContent = "Congratulations! You Won! 🎉";
+                statusMsgEl.classList.add('status-win');
+            } else {
+                lossRecord++;
+                statusMsgEl.textContent = "Boom! You hit a mine. 💥 Game Over.";
+                statusMsgEl.classList.add('status-loss');
+            }
+            recWinsEl.textContent = winRecord;
+            recLossesEl.textContent = lossRecord;
+            revealAllMines();
+        }
+
+        function revealAllMines() {
+            game.mines.forEach(mineKey => {
+                const [i, j] = mineKey.split(',').map(Number);
+                const cellEl = document.getElementById(`cell-${i}-${j}`);
+                if (!cellEl.classList.contains('mine-clicked')) {
+                    cellEl.classList.add('revealed');
+                    cellEl.style.backgroundColor = "#451a03";
+                    cellEl.textContent = "💣";
+                }
+            });
+        }
+
+        btnAISafe.addEventListener('click', () => {
+            if (gameOver) return;
+            const safeCell = ai.makeSafeMove();
+            if (safeCell) {
+                processMove(safeCell);
+            } else {
+                alert("The AI engine cannot logically guarantee a safe move right now!");
+            }
+        });
+
+        btnAIRandom.addEventListener('click', () => {
+            if (gameOver) return;
+            const randomCell = ai.makeRandomMove();
+            if (randomCell) {
+                processMove(randomCell);
+            }
+        });
+
+        btnReset.addEventListener('click', initGame);
+
+        initGame();
+    </script>
+</body>
+</html>
